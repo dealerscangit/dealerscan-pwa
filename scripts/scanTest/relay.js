@@ -7,7 +7,7 @@
 // ciphertext in the Apps Script "relay" mailbox; the desktop picks it up and
 // decrypts it. The backend only ever holds scrambled bytes, for ≤10 minutes.
 
-import { APPS_SCRIPT_URL } from "../auth/config.js";
+import { APPS_SCRIPT_URL } from "../auth/config.js?v=78";
 
 export function b64urlEncode(bytes) {
   let s = "";

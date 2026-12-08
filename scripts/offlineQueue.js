@@ -49,8 +49,16 @@ function getDB() {
   if (_dbPromise) return _dbPromise;
   _dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => { _dbPromise = null; reject(req.error); };
+    req.onsuccess = () => {
+      const db = req.result;
+      // iOS can drop the IndexedDB connection while the app is suspended.
+      // Forget it so the next call opens a fresh one instead of failing
+      // until the app is force-closed.
+      db.onclose = () => { _dbPromise = null; };
+      db.onversionchange = () => { try { db.close(); } catch {} _dbPromise = null; };
+      resolve(db);
+    };
     req.onupgradeneeded = (event) => {
       const db = event.target.result;
       if (!db.objectStoreNames.contains(STORE)) {
@@ -174,26 +182,77 @@ export async function markFailed(id, errorMessage) {
  *                                  (the "Drain now" button)
  * Returns { uploaded, failed, remaining } — counts of SCANS.
  */
-// Only one pass at a time. Triggers can fire together (boot + online +
-// foreground + a new scan). A pass keeps re-checking the queue until nothing
-// new is left, so an item added mid-pass still gets picked up.
-let _processing = false;
+// Locking is per scan, not global. Background passes (boot, online,
+// foreground, Settings) still run one at a time, but a scan that is being
+// uploaded is never picked up twice, and the scan on the upload screen can
+// start right away with processQueue(null, { onlyId }) instead of waiting
+// behind older scans that keep failing. (On 2026-12-08 a new scan sat on
+// the upload screen for ~20 min behind a scan that had been failing on the
+// same phone since the day before.)
+let _passRunning = false;
 let _forceRequested = false;
+const _inFlight = new Set(); // ids of scans being uploaded right now
 
 export async function processQueue(onProgress, opts = {}) {
   if (!navigator.onLine) {
     return { uploaded: 0, failed: 0, remaining: await count() };
   }
+  if (opts.onlyId != null) {
+    return _processOne(opts.onlyId, onProgress);
+  }
   if (opts.force) _forceRequested = true;
-  if (_processing) {
+  if (_passRunning) {
     return { uploaded: 0, failed: 0, remaining: await count(), skipped: true };
   }
-  _processing = true;
+  _passRunning = true;
   try {
     return await _processQueueInner(onProgress);
   } finally {
-    _processing = false;
+    _passRunning = false;
     _forceRequested = false;
+  }
+}
+
+async function _processOne(id, onProgress) {
+  const item = (await getAll()).find((it) => it.id === id);
+  if (!item) return { uploaded: 0, failed: 0, remaining: await count() };
+  if (_inFlight.has(id)) {
+    return { uploaded: 0, failed: 0, remaining: await count(), skipped: true };
+  }
+  const ok = await _runItem(item, onProgress, await _api());
+  return { uploaded: ok ? 1 : 0, failed: ok ? 0 : 1, remaining: await count() };
+}
+
+async function _api() {
+  // Lazy imports avoid a circular dependency on boot.
+  const { createCustomerFolder, uploadPhoto } = await import("./apiClient.js?v=78");
+  const { compressDataUrl } = await import("./imageCompress.js?v=78");
+  return { createCustomerFolder, uploadPhoto, compressDataUrl };
+}
+
+// Upload one scan with its lock held. Returns true when it's fully in Drive.
+async function _runItem(item, onProgress, api) {
+  _inFlight.add(item.id);
+  try {
+    if (onProgress) onProgress({ stage: "starting", customer: item.customerName });
+    emit("dealerscan:item-progress", { itemId: item.id, state: "uploading" });
+    const ok = await _processItem(item, api, onProgress);
+    if (ok) {
+      await remove(item.id);
+      if (onProgress) onProgress({ stage: "done", customer: item.customerName });
+      emit("dealerscan:item-progress", { itemId: item.id, state: "done", folderId: item.folderId || null });
+    } else {
+      emit("dealerscan:item-progress", { itemId: item.id, state: "failed" });
+    }
+    return ok;
+  } catch (err) {
+    console.warn("[offlineQueue] upload failed for", item.customerName, err);
+    await markFailed(item.id, err?.message || String(err)).catch(() => {});
+    _reportFailure(item, err, "item");
+    emit("dealerscan:item-progress", { itemId: item.id, state: "failed", error: err?.message || String(err) });
+    return false;
+  } finally {
+    _inFlight.delete(item.id);
   }
 }
 
@@ -208,10 +267,7 @@ function isDue(item, force) {
 }
 
 async function _processQueueInner(onProgress) {
-  // Lazy imports avoid a circular dependency on boot.
-  const { createCustomerFolder, uploadPhoto } = await import("./apiClient.js");
-  const { compressDataUrl } = await import("./imageCompress.js");
-
+  const api = await _api();
   let uploaded = 0;
   let failed = 0;
   const triedThisPass = new Set();
@@ -221,36 +277,45 @@ async function _processQueueInner(onProgress) {
     if (!navigator.onLine) break;
     const force = _forceRequested;
     const items = (await getAll()).filter(
-      (it) => !triedThisPass.has(it.id) && isDue(it, force)
+      (it) => !triedThisPass.has(it.id) && !_inFlight.has(it.id) && isDue(it, force)
     );
     if (items.length === 0) break;
 
     for (const item of items) {
       triedThisPass.add(item.id);
       if (!navigator.onLine) break;
-      try {
-        if (onProgress) onProgress({ stage: "starting", customer: item.customerName });
-        emit("dealerscan:item-progress", { itemId: item.id, state: "uploading" });
-        const ok = await _processItem(item, { createCustomerFolder, uploadPhoto, compressDataUrl }, onProgress);
-        if (ok) {
-          await remove(item.id);
-          uploaded++;
-          if (onProgress) onProgress({ stage: "done", customer: item.customerName });
-          emit("dealerscan:item-progress", { itemId: item.id, state: "done", folderId: item.folderId || null });
-        } else {
-          failed++;
-          emit("dealerscan:item-progress", { itemId: item.id, state: "failed" });
-        }
-      } catch (err) {
-        console.warn("[offlineQueue] upload failed for", item.customerName, err);
-        await markFailed(item.id, err?.message || String(err)).catch(() => {});
-        failed++;
-        emit("dealerscan:item-progress", { itemId: item.id, state: "failed", error: err?.message || String(err) });
-      }
+      if (_inFlight.has(item.id)) continue; // the upload screen took it
+      if (await _runItem(item, onProgress, api)) uploaded++;
+      else failed++;
     }
   }
 
   return { uploaded, failed, remaining: await count() };
+}
+
+// Send one failed attempt to the Events sheet so we can see WHY uploads
+// fail on a given phone (before this, queue failures were only kept on
+// the phone). Sizes are KB of the photos still waiting; no photo data.
+function _reportFailure(item, err, stage) {
+  try {
+    const waiting = (item.photos || []).filter((p) => !p.done);
+    const conn = navigator.connection || {};
+    import("./errorReporter.js?v=78").then(({ reportError }) => {
+      reportError("queueUploadFailed", {
+        customer: item.customerName,
+        folderName: item.folderId || "",
+        error: err,
+        stage,
+        attempt: (item.attempts || 0) + 1,
+        photosWaiting: waiting.length,
+        photosTotal: (item.photos || []).length,
+        photoKB: waiting.map((p) => Math.round(((p.dataUrl || "").length * 3) / 4 / 1024)),
+        compressed: waiting.map((p) => !!p.compressed),
+        ageMin: item.queuedAt ? Math.round((Date.now() - item.queuedAt) / 60000) : null,
+        network: conn.effectiveType || "",
+      });
+    }).catch(() => {});
+  } catch {}
 }
 
 // Upload one queued scan. Returns true when every photo is in Drive.
@@ -315,6 +380,8 @@ async function _processItem(item, api, onProgress) {
           r.photos[index].done = true;
           r.photos[index].dataUrl = ""; // free the space now it's in Drive
         });
+        photo.done = true;
+        photo.dataUrl = "";
         finished++;
         if (onProgress) {
           onProgress({ stage: "uploading", customer: item.customerName, current: finished, total });
@@ -332,6 +399,7 @@ async function _processItem(item, api, onProgress) {
 
   if (firstError) {
     await markFailed(item.id, firstError?.message || String(firstError));
+    _reportFailure(item, firstError, "photo");
     return false;
   }
   return true;

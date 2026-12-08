@@ -1,14 +1,14 @@
 // scripts/screens/customer.js
 // Screen 3: customer picker — text input + history list + inline "+ New" CTA.
 
-import { getCurrentSalesperson } from "../currentUser.js";
-import { getCustomerHistory, hideCustomer, unhideCustomer } from "../apiClient.js";
-import { getCachedHistory, invalidateHistoryCache } from "./home.js";
-import { makeSwipeable, showToast } from "../swipeActions.js";
-import { titleCaseName } from "../textCase.js";
-import { readSettings } from "./settings.js";
-import { getAll as getQueueAll } from "../offlineQueue.js";
-import { reportError } from "../errorReporter.js";
+import { getCurrentSalesperson } from "../currentUser.js?v=78";
+import { getCustomerHistory, hideCustomer, unhideCustomer } from "../apiClient.js?v=78";
+import { getCachedHistory, invalidateHistoryCache } from "./home.js?v=78";
+import { makeSwipeable, showToast } from "../swipeActions.js?v=78";
+import { titleCaseName } from "../textCase.js?v=78";
+import { readSettings } from "./settings.js?v=78";
+import { getAll as getQueueAll } from "../offlineQueue.js?v=78";
+import { reportError } from "../errorReporter.js?v=78";
 
 let _showScreen = null;
 let _session = null;

@@ -30,6 +30,12 @@ export async function compressDataUrl(dataUrl) {
     canvas.width = 0;
     canvas.height = 0;
 
+    // iOS returns "data:," (no image) when it runs out of canvas memory.
+    // Uploading that fails forever ("no photoData"), so keep the original.
+    if (!compressed.startsWith("data:image/jpeg") || compressed.length < 2000) {
+      console.warn("[compress] canvas gave no image, using original");
+      return dataUrl;
+    }
     return compressed.length < dataUrl.length ? compressed : dataUrl;
   } catch (err) {
     console.warn("[compress] failed, using original:", err);
@@ -37,11 +43,16 @@ export async function compressDataUrl(dataUrl) {
   }
 }
 
+// iOS can leave a big image decode hanging with neither onload nor onerror,
+// which used to freeze the upload screen before the scan was even saved.
+const DECODE_TIMEOUT_MS = 15000;
+
 function loadImage(dataUrl) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Image decode failed"));
+    const timer = setTimeout(() => reject(new Error("Image decode timed out")), DECODE_TIMEOUT_MS);
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); reject(new Error("Image decode failed")); };
     img.src = dataUrl;
   });
 }

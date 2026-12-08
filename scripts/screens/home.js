@@ -6,20 +6,20 @@
 // Talks to the backend via a single getHomeOverview round trip that
 // returns { today, week, total, timeline }.
 
-import { getCurrentSalesperson } from "../currentUser.js";
-import { isViewingAsOther, getViewAsName, clearViewAs } from "../auth/session.js";
+import { getCurrentSalesperson } from "../currentUser.js?v=78";
+import { isViewingAsOther, getViewAsName, clearViewAs } from "../auth/session.js?v=78";
 import {
   getHomeOverview,
   hideCustomer,
   unhideCustomer,
-} from "../apiClient.js";
-import { makeSwipeable, showToast } from "../swipeActions.js";
-import { reportError } from "../errorReporter.js";
-import { count as queueCount, processQueue } from "../offlineQueue.js";
-import { hasPermissionSync, getCurrentUserRecord, loadRegistry } from "../roles.js";
-import { maybeShowBanner } from "../announcements.js";
-import { getTeamOverview } from "../apiClient.js";
-import { getOrFetch, invalidate as invalidateCache } from "../dataCache.js";
+} from "../apiClient.js?v=78";
+import { makeSwipeable, showToast } from "../swipeActions.js?v=78";
+import { reportError } from "../errorReporter.js?v=78";
+import { count as queueCount, processQueue } from "../offlineQueue.js?v=78";
+import { hasPermissionSync, getCurrentUserRecord, loadRegistry } from "../roles.js?v=78";
+import { maybeShowBanner } from "../announcements.js?v=78";
+import { getTeamOverview } from "../apiClient.js?v=78";
+import { getOrFetch, invalidate as invalidateCache } from "../dataCache.js?v=78";
 
 let _showScreen = null;
 let _session = null;

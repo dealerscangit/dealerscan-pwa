@@ -9,9 +9,9 @@
 // sign-in screen, which shows the Google button — so it looked like it was
 // asking you to sign in again. This screen has no auth UI at all.
 
-import { SALESPEOPLE, getRealSalesperson } from "../currentUser.js";
-import { setViewAs } from "../auth/session.js";
-import { loadRegistry } from "../roles.js";
+import { SALESPEOPLE, getRealSalesperson } from "../currentUser.js?v=78";
+import { setViewAs } from "../auth/session.js?v=78";
+import { loadRegistry } from "../roles.js?v=78";
 
 let _showScreen = null;
 

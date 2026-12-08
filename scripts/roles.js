@@ -9,8 +9,8 @@
 // in the 19-tile picker. We match by NAME (since we don't have email
 // yet). Once Sign-In ships, we'll match by email instead.
 
-import { getRegistry } from "./apiClient.js";
-import { getRealSalesperson } from "./currentUser.js";
+import { getRegistry } from "./apiClient.js?v=78";
+import { getRealSalesperson } from "./currentUser.js?v=78";
 
 let _registryCache = null;
 let _registryPromise = null;

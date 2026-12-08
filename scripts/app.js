@@ -6,38 +6,38 @@ import {
   uploadPhoto,
   getCustomerHistory,
   getHomeOverview,
-} from "./apiClient.js";
+} from "./apiClient.js?v=78";
 import {
   SALESPEOPLE,
   getCurrentSalesperson,
   setCurrentSalesperson,
   clearCurrentSalesperson,
   isSignedIn,
-} from "./currentUser.js";
-import { renderSigninPicker, renderSigninGoogle, attachSigninHandlers } from "./screens/signin.js";
-import { isSignedIn as isAuthSignedIn } from "./auth/session.js";
-import { needsBiometricUnlock, showLockScreenAndUnlock } from "./auth/lockScreen.js?v=77";
-import { renderHome, attachHomeHandlers } from "./screens/home.js";
-import { renderCustomer, attachCustomerHandlers } from "./screens/customer.js";
-import { renderCamera, attachCameraHandlers } from "./screens/camera.js?v=74";
-import { renderReview, attachReviewHandlers } from "./screens/review.js";
-import { renderUpload, attachUploadHandlers } from "./screens/upload.js";
-import { renderDone, attachDoneHandlers } from "./screens/done.js";
-import { attachQuickMenuHandlers } from "./screens/quickMenu.js";
-import { renderDashboard, attachDashboardHandlers } from "./screens/dashboard.js";
-import { renderDevPanel, attachDevPanelHandlers } from "./screens/devPanel.js";
-import { renderViewAs, attachViewAsHandlers } from "./screens/viewAs.js";
-import { attachAnnouncementHandlers } from "./announcements.js";
-import { loadRegistry } from "./roles.js";
+} from "./currentUser.js?v=78";
+import { renderSigninPicker, renderSigninGoogle, attachSigninHandlers } from "./screens/signin.js?v=78";
+import { isSignedIn as isAuthSignedIn } from "./auth/session.js?v=78";
+import { needsBiometricUnlock, showLockScreenAndUnlock } from "./auth/lockScreen.js?v=78";
+import { renderHome, attachHomeHandlers } from "./screens/home.js?v=78";
+import { renderCustomer, attachCustomerHandlers } from "./screens/customer.js?v=78";
+import { renderCamera, attachCameraHandlers } from "./screens/camera.js?v=78";
+import { renderReview, attachReviewHandlers } from "./screens/review.js?v=78";
+import { renderUpload, attachUploadHandlers } from "./screens/upload.js?v=78";
+import { renderDone, attachDoneHandlers } from "./screens/done.js?v=78";
+import { attachQuickMenuHandlers } from "./screens/quickMenu.js?v=78";
+import { renderDashboard, attachDashboardHandlers } from "./screens/dashboard.js?v=78";
+import { renderDevPanel, attachDevPanelHandlers } from "./screens/devPanel.js?v=78";
+import { renderViewAs, attachViewAsHandlers } from "./screens/viewAs.js?v=78";
+import { attachAnnouncementHandlers } from "./announcements.js?v=78";
+import { loadRegistry } from "./roles.js?v=78";
 import {
   renderSettings,
   attachSettingsHandlers,
   applySettingsOnBoot,
-} from "./screens/settings.js";
-import "./errorReporter.js"; // side-effect: installs global window error handlers
-import { checkBackendVersion } from "./versionCheck.js";
-import { processQueue, count as queueCount } from "./offlineQueue.js";
-import { getOrFetch, invalidateAll as invalidateDataCache } from "./dataCache.js";
+} from "./screens/settings.js?v=78";
+import "./errorReporter.js?v=78"; // side-effect: installs global window error handlers
+import { checkBackendVersion } from "./versionCheck.js?v=78";
+import { processQueue, count as queueCount } from "./offlineQueue.js?v=78";
+import { getOrFetch, invalidateAll as invalidateDataCache } from "./dataCache.js?v=78";
 // Note: getHomeOverview and getCurrentSalesperson are imported above via
 // other import statements; do not re-import here or we get duplicate-
 // identifier syntax errors and the whole module fails to load (blank screen).
@@ -139,10 +139,10 @@ async function drainQueue() {
     // If we successfully uploaded any, refresh the home overview so the
     // counts and timeline reflect what just synced.
     if (result.uploaded > 0) {
-      const { renderHome } = await import("./screens/home.js");
+      const { renderHome } = await import("./screens/home.js?v=78");
       if (typeof renderHome === "function") renderHome();
       // Also show a toast so user sees the drain success
-      const { showToast } = await import("./swipeActions.js");
+      const { showToast } = await import("./swipeActions.js?v=78");
       if (typeof showToast === "function") {
         const word = result.uploaded === 1 ? "scan" : "scans";
         showToast(`Synced ${result.uploaded} ${word}`);
@@ -223,7 +223,7 @@ export function showScreen(id) {
     // Dynamic import to avoid a circular dep if camera ever imports app.js.
     // Keep the ?v= token identical to the static import above so the browser
     // resolves both to the SAME module instance (shared _stream/_session state).
-    import("./screens/camera.js?v=74").then((mod) => {
+    import("./screens/camera.js?v=78").then((mod) => {
       if (typeof mod._teardown === "function") mod._teardown();
     }).catch(() => {});
   }

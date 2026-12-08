@@ -14,7 +14,7 @@ const STORAGE_KEY = "dealerscan.salesperson";
 // shows the impersonated user — without changing the dev's real identity
 // or auth token. Imported lazily-safe: session.js has no dependency on this
 // module, so there's no import cycle.
-import { getViewAsName } from "./auth/session.js";
+import { getViewAsName } from "./auth/session.js?v=78";
 
 // Team roster — controls who can sign in to the app in v1.
 // Anyone NOT in this list cannot use the app.

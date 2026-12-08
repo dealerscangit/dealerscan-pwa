@@ -13,7 +13,7 @@
 // verifyToken is the only authoritative validator. Client just
 // carries the token.
 
-import { OAUTH_CLIENT_ID } from "./config.js";
+import { OAUTH_CLIENT_ID } from "./config.js?v=78";
 
 // Lazy-loaded GIS library promise. The actual <script> tag lives in
 // index.html with async defer; this promise resolves once google.accounts

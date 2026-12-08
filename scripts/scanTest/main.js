@@ -5,8 +5,8 @@
 // except the encrypted mailbox message, which expires in 10 minutes.
 // Photos never leave this phone; the preview is drawn locally.
 
-import { parseFront, parseAamva, FIELD_ORDER } from "./parse.js";
-import { readSession, importKey, sendMessage } from "./relay.js";
+import { parseFront, parseAamva, FIELD_ORDER } from "./parse.js?v=78";
+import { readSession, importKey, sendMessage } from "./relay.js?v=78";
 
 const TESSERACT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js";
 const ZXING_URL = "https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js";

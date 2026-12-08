@@ -10,8 +10,8 @@
 //   - Rate-limits to avoid spamming the sheet if something gets stuck in a
 //     retry loop (max 1 report per type per 10 seconds).
 
-import { getCurrentSalesperson } from "./currentUser.js";
-import { APPS_SCRIPT_URL } from "./auth/config.js";
+import { getCurrentSalesperson } from "./currentUser.js?v=78";
+import { APPS_SCRIPT_URL } from "./auth/config.js?v=78";
 
 const RATE_LIMIT_MS = 10000;
 const _recentReports = new Map(); // type → last-sent timestamp

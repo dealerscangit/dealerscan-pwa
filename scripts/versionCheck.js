@@ -8,8 +8,8 @@
 // no signal anywhere that the deployed code didn't match what we
 // thought was running. Now there is.
 
-import { reportError } from "./errorReporter.js";
-import { APPS_SCRIPT_URL } from "./auth/config.js";
+import { reportError } from "./errorReporter.js?v=78";
+import { APPS_SCRIPT_URL } from "./auth/config.js?v=78";
 
 // Bump this when the PWA expects a new backend feature. The backend's
 // getVersion endpoint should be updated in lockstep with this constant.

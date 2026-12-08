@@ -4,15 +4,15 @@
 // at boot in scripts/settings/applyOnBoot.js so the UI matches the saved state
 // before the first paint.
 
-import { getCurrentSalesperson, clearCurrentSalesperson } from "../currentUser.js";
-import { EXPECTED_BACKEND_VERSION } from "../versionCheck.js";
-import { count as queueCount, processQueue, getAll as getQueueAll } from "../offlineQueue.js";
-import { shouldShowDevEntry } from "./devPanel.js";
-import { hasPermissionSync } from "../roles.js";
-import { clearSession } from "../auth/session.js";
-import { gisSignOut } from "../auth/google.js";
-import { getEmail } from "../auth/session.js";
-import { APPS_SCRIPT_URL } from "../auth/config.js";
+import { getCurrentSalesperson, clearCurrentSalesperson } from "../currentUser.js?v=78";
+import { EXPECTED_BACKEND_VERSION } from "../versionCheck.js?v=78";
+import { count as queueCount, processQueue, getAll as getQueueAll } from "../offlineQueue.js?v=78";
+import { shouldShowDevEntry } from "./devPanel.js?v=78";
+import { hasPermissionSync } from "../roles.js?v=78";
+import { clearSession } from "../auth/session.js?v=78";
+import { gisSignOut } from "../auth/google.js?v=78";
+import { getEmail } from "../auth/session.js?v=78";
+import { APPS_SCRIPT_URL } from "../auth/config.js?v=78";
 
 const STORAGE_KEY = "ds.settings.v1";
 

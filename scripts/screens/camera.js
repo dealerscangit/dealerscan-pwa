@@ -1,5 +1,5 @@
-import { reportError } from "../errorReporter.js";
-import { readSettings } from "./settings.js";
+import { reportError } from "../errorReporter.js?v=78";
+import { readSettings } from "./settings.js?v=78";
 // scripts/screens/camera.js
 // Screen 4: real camera capture using getUserMedia + canvas.
 //

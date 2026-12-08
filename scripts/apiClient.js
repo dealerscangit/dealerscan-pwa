@@ -3,10 +3,10 @@
 // This is the ONLY file that knows about the backend response shapes.
 // The backend URL itself lives in auth/config.js (single source of truth).
 
-import { APPS_SCRIPT_URL } from "./auth/config.js";
+import { APPS_SCRIPT_URL } from "./auth/config.js?v=78";
 import {
   getToken, getViewAsEmail,
-} from "./auth/session.js";
+} from "./auth/session.js?v=78";
 
 // Internal helper: attach auth token + view-as email to a URL.
 // Every endpoint calls this so all requests are consistently authenticated.

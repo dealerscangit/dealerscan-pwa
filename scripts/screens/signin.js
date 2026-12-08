@@ -14,11 +14,11 @@
 // via the legacy code path) but no longer the primary flow. Dev can
 // access it via "View as" picker post-Sign-In.
 
-import { renderSigninButton } from "../auth/google.js";
-import { verifyTokenWithBackend } from "../auth/verify.js";
-import { setSession, clearSession } from "../auth/session.js";
-import { isBiometricAvailable, enrollBiometric, biometricLabel } from "../auth/biometric.js";
-import { setCurrentSalesperson, SALESPEOPLE } from "../currentUser.js";
+import { renderSigninButton } from "../auth/google.js?v=78";
+import { verifyTokenWithBackend } from "../auth/verify.js?v=78";
+import { setSession, clearSession } from "../auth/session.js?v=78";
+import { isBiometricAvailable, enrollBiometric, biometricLabel } from "../auth/biometric.js?v=78";
+import { setCurrentSalesperson, SALESPEOPLE } from "../currentUser.js?v=78";
 
 let _showScreen = null;
 

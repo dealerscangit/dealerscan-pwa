@@ -9,12 +9,12 @@
 // Active card carries a "2 of 5" count badge + status icon (spinner/check/X)
 // + filename. Pending/back-stack cards are dimmed.
 
-import { getCurrentSalesperson } from "../currentUser.js";
-import { createCustomerFolder, listFolderFiles } from "../apiClient.js";
-import { enqueue as enqueueOffline, newUploadId, getAll as getQueuedScans } from "../offlineQueue.js";
-import { reportError } from "../errorReporter.js";
-import { compressDataUrl } from "../imageCompress.js";
-import { invalidate as invalidateCache } from "../dataCache.js";
+import { getCurrentSalesperson } from "../currentUser.js?v=78";
+import { createCustomerFolder, listFolderFiles } from "../apiClient.js?v=78";
+import { enqueue as enqueueOffline, newUploadId, getAll as getQueuedScans, processQueue } from "../offlineQueue.js?v=78";
+import { reportError } from "../errorReporter.js?v=78";
+import { compressDataUrl } from "../imageCompress.js?v=78";
+import { invalidate as invalidateCache } from "../dataCache.js?v=78";
 
 let _showScreen = null;
 let _session = null;
@@ -79,14 +79,17 @@ export async function renderUpload() {
           })
       : Promise.resolve(_session.folderId || null);
 
-    const compressed = await Promise.all(
-      toSend.map(async (photo) => ({
+    // One photo at a time: decoding 6-9 full-size photos at once can run an
+    // iPhone out of image memory.
+    const compressed = [];
+    for (const photo of toSend) {
+      compressed.push({
         dataUrl: await compressDataUrl(photo.dataUrl),
         filename: photo.filename,
         uploadId: newUploadId(),
         compressed: true,
-      }))
-    );
+      });
+    }
     const folderId = await folderPromise;
 
     const itemId = await enqueueOffline({
@@ -496,9 +499,12 @@ function trackUpload(itemId, photos, folderId, startedAt) {
     }
     t.finish = finish;
 
-    // Kick off the upload. If another pass is already running it picks this
-    // scan up after the one in front of it ("Waiting for an earlier upload").
-    window.dispatchEvent(new CustomEvent("dealerscan:drain"));
+    // Upload THIS scan now, even if an older scan is still being retried in
+    // the background (it used to wait behind it). Then let the normal drain
+    // pick up anything else that's waiting.
+    processQueue(null, { onlyId: itemId, force: true })
+      .catch((err) => console.warn("[upload] upload pass failed:", err))
+      .finally(() => window.dispatchEvent(new CustomEvent("dealerscan:drain")));
   });
 }
 
@@ -509,8 +515,7 @@ async function forceRetry() {
   t.failed = false;
   paintLive();
   try {
-    const { processQueue } = await import("../offlineQueue.js");
-    await processQueue(null, { force: true });
+    await processQueue(null, { onlyId: t.itemId, force: true });
   } catch (err) {
     console.warn("[upload] retry failed:", err);
   }
