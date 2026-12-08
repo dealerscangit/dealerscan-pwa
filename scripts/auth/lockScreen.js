@@ -8,7 +8,7 @@ import {
 } from "./session.js";
 import {
   isBiometricSupported, hasBiometricEnrolled, verifyBiometric, biometricLabel,
-} from "./biometric.js";
+} from "./biometric.js?v=77";
 
 /**
  * Returns true if the app should show the lock screen (biometric prompt)
@@ -24,27 +24,50 @@ export function needsBiometricUnlock() {
 }
 
 /**
- * Show the lock screen overlay and prompt for biometric. Returns a Promise
- * that resolves true on successful unlock, false on failure.
+ * Show the lock screen overlay and wait for the user to unlock. Resolves
+ * true once ANY attempt succeeds: the automatic one on open or one started
+ * by the Unlock button. It never resolves false: a failed attempt keeps the
+ * lock screen up, and "Use a different account" reloads the page.
  *
- * On failure we clear the session and the caller should route to sign-in.
+ * Only one Face ID request runs at a time. Tapping Unlock cancels a request
+ * that is still waiting (iOS often leaves the automatic one hanging) before
+ * starting a fresh one. Before this, a successful tap removed the lock
+ * screen without routing to any screen, which left a blank blue page.
  */
-export async function showLockScreenAndUnlock() {
+let _resolveUnlock = null;
+let _pending = null; // AbortController of the request in flight
+
+export function showLockScreenAndUnlock() {
   paintLockScreen();
-  // Small delay so the lock screen has time to render before iOS shows
-  // the Face ID prompt. Without this, the WebAuthn modal fires
-  // immediately and the user sees a flash of unstyled content.
-  await new Promise((r) => setTimeout(r, 100));
+  return new Promise((resolve) => {
+    _resolveUnlock = resolve;
+    // Small delay so the lock screen paints before the Face ID sheet opens.
+    setTimeout(() => attemptUnlock(), 100);
+  });
+}
 
-  const success = await verifyBiometric();
+async function attemptUnlock() {
+  if (_pending) _pending.abort();
+  const controller = new AbortController();
+  _pending = controller;
 
-  if (success) {
+  const sub = document.getElementById("ds-lock-sub");
+  if (sub) {
+    sub.textContent = "Tap below to unlock with " + biometricLabel();
+    sub.style.color = "";
+  }
+
+  const ok = await verifyBiometric({ signal: controller.signal });
+  if (controller.signal.aborted) return; // replaced by a newer attempt
+  _pending = null;
+
+  if (ok) {
     hideLockScreen();
-    return true;
+    const resolve = _resolveUnlock;
+    _resolveUnlock = null;
+    if (resolve) resolve(true);
   } else {
-    // Failed or cancelled. Clear session and show retry UI.
     paintLockFailure();
-    return false;
   }
 }
 
@@ -75,7 +98,7 @@ function paintLockScreen() {
   `;
   document.body.appendChild(overlay);
 
-  document.getElementById("ds-lock-button").onclick = () => retryUnlock();
+  document.getElementById("ds-lock-button").onclick = () => attemptUnlock();
   document.getElementById("ds-lock-signout").onclick = () => {
     clearSession();
     window.location.reload();
@@ -87,23 +110,6 @@ function paintLockFailure() {
   if (sub) {
     sub.textContent = "Authentication failed. Tap Unlock to try again.";
     sub.style.color = "#fda4af";
-  }
-}
-
-async function retryUnlock() {
-  const sub = document.getElementById("ds-lock-sub");
-  if (sub) {
-    sub.textContent = "Tap below to unlock with " + biometricLabel();
-    sub.style.color = "";
-  }
-  const ok = await verifyBiometric();
-  if (ok) {
-    hideLockScreen();
-    // Trigger a re-render of the current screen — the app boot logic
-    // hasn't run yet because we gated it.
-    document.dispatchEvent(new CustomEvent("ds:unlocked"));
-  } else {
-    paintLockFailure();
   }
 }
 

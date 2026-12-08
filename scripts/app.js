@@ -16,7 +16,7 @@ import {
 } from "./currentUser.js";
 import { renderSigninPicker, renderSigninGoogle, attachSigninHandlers } from "./screens/signin.js";
 import { isSignedIn as isAuthSignedIn } from "./auth/session.js";
-import { needsBiometricUnlock, showLockScreenAndUnlock } from "./auth/lockScreen.js";
+import { needsBiometricUnlock, showLockScreenAndUnlock } from "./auth/lockScreen.js?v=77";
 import { renderHome, attachHomeHandlers } from "./screens/home.js";
 import { renderCustomer, attachCustomerHandlers } from "./screens/customer.js";
 import { renderCamera, attachCameraHandlers } from "./screens/camera.js?v=74";
@@ -307,15 +307,12 @@ window.addEventListener("DOMContentLoaded", () => {
   //
   // Case A is the most common for daily use on a remembered iPad.
   if (needsBiometricUnlock()) {
-    showLockScreenAndUnlock().then((unlocked) => {
-      if (unlocked) {
-        // After unlock, re-sync legacy state in case clearSession was
-        // called during a failed attempt (defensive — usually no-op here)
-        syncLegacyFromAuth();
-        showScreen("home");
-      } else {
-        showScreen("signin");
-      }
+    // Resolves only on a successful unlock (automatic or Unlock button).
+    // A failed attempt keeps the lock screen up; "Use a different account"
+    // reloads into sign-in.
+    showLockScreenAndUnlock().then(() => {
+      syncLegacyFromAuth();
+      showScreen("home");
     });
   } else {
     showScreen(isAuthSignedIn() ? "home" : "signin");

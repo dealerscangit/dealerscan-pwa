@@ -119,7 +119,7 @@ export async function enrollBiometric(userEmail, userName) {
  * Prompt the user to authenticate with their enrolled biometric.
  * Returns true on success, false on cancel/fail.
  */
-export async function verifyBiometric() {
+export async function verifyBiometric({ signal } = {}) {
   if (!isBiometricSupported()) return false;
   const credentialIdB64 = localStorage.getItem(CREDENTIAL_ID_KEY);
   if (!credentialIdB64) return false;
@@ -142,6 +142,7 @@ export async function verifyBiometric() {
         userVerification: "required",
         timeout: 60000,
       },
+      signal,
     });
 
     return !!assertion;
