@@ -24,14 +24,14 @@
 import {
   listAnnouncements,
   createAnnouncement,
-} from "./apiClient.js?v=78";
+} from "./apiClient.js?v=79";
 import {
   hasPermissionSync,
   loadRegistry,
   getCurrentUserRecord,
-} from "./roles.js?v=78";
-import { getCurrentSalesperson } from "./currentUser.js?v=78";
-import { showToast } from "./swipeActions.js?v=78";
+} from "./roles.js?v=79";
+import { getCurrentSalesperson } from "./currentUser.js?v=79";
+import { showToast } from "./swipeActions.js?v=79";
 
 const DISMISSED_KEY_PREFIX = "ds.dismissed_announcements.";
 const BANNER_AUTO_DISMISS_MS = 6000;

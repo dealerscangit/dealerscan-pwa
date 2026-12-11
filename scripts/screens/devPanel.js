@@ -13,15 +13,15 @@ import {
   loadRegistry,
   invalidateRegistry,
   hasPermissionSync,
-} from "../roles.js?v=78";
-import { updateUser, deleteUser } from "../apiClient.js?v=78";
+} from "../roles.js?v=79";
+import { updateUser, deleteUser } from "../apiClient.js?v=79";
 import {
   listDriveFolders, listFolderFiles, readFileContent,
   trashFile, archiveFolder, emptyDriveTrash,
   getOverview, getEventLog, getScanLog,
-} from "../apiClient.js?v=78";
-import { listSystemFiles, readSystemFile, writeSystemFile } from "../apiClient.js?v=78";
-import { showToast } from "../swipeActions.js?v=78";
+} from "../apiClient.js?v=79";
+import { listSystemFiles, readSystemFile, writeSystemFile } from "../apiClient.js?v=79";
+import { showToast } from "../swipeActions.js?v=79";
 
 let _showScreen = null;
 let _editingEmail = null; // null = adding, string = editing existing

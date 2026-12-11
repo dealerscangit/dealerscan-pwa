@@ -6,10 +6,10 @@
 // If no cache exists yet, we re-fetch. Otherwise we paint instantly so
 // switching from home → dashboard feels free.
 
-import { getCurrentSalesperson } from "../currentUser.js?v=78";
-import { getHomeOverview, getTeamOverview } from "../apiClient.js?v=78";
-import { getOrFetch, invalidate as invalidateCache } from "../dataCache.js?v=78";
-import { hasPermissionSync, loadRegistry } from "../roles.js?v=78";
+import { getCurrentSalesperson } from "../currentUser.js?v=79";
+import { getHomeOverview, getTeamOverview } from "../apiClient.js?v=79";
+import { getOrFetch, invalidate as invalidateCache } from "../dataCache.js?v=79";
+import { hasPermissionSync, loadRegistry } from "../roles.js?v=79";
 
 let _showScreen = null;
 let _session = null;

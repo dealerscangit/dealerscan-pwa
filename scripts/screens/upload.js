@@ -9,12 +9,13 @@
 // Active card carries a "2 of 5" count badge + status icon (spinner/check/X)
 // + filename. Pending/back-stack cards are dimmed.
 
-import { getCurrentSalesperson } from "../currentUser.js?v=78";
-import { createCustomerFolder, listFolderFiles } from "../apiClient.js?v=78";
-import { enqueue as enqueueOffline, newUploadId, getAll as getQueuedScans, processQueue } from "../offlineQueue.js?v=78";
-import { reportError } from "../errorReporter.js?v=78";
-import { compressDataUrl } from "../imageCompress.js?v=78";
-import { invalidate as invalidateCache } from "../dataCache.js?v=78";
+import { getCurrentSalesperson } from "../currentUser.js?v=79";
+import { createCustomerFolder, listFolderFiles } from "../apiClient.js?v=79";
+import { enqueue as enqueueOffline, newUploadId, getAll as getQueuedScans, processQueue } from "../offlineQueue.js?v=79";
+import { reportError } from "../errorReporter.js?v=79";
+import { compressDataUrl } from "../imageCompress.js?v=79";
+import { invalidate as invalidateCache } from "../dataCache.js?v=79";
+import { devFeaturesOn } from "../devFlags.js?v=79";
 
 let _showScreen = null;
 let _session = null;
@@ -81,24 +82,32 @@ export async function renderUpload() {
 
     // One photo at a time: decoding 6-9 full-size photos at once can run an
     // iPhone out of image memory.
+    // Dev: a watchdog on the steps before sending. If one stalls (seen on
+    // iPhone: a photo that never finishes shrinking, or phone storage that
+    // never answers), report which step and show Retry instead of an
+    // endless spinner.
+    const dev = devFeaturesOn();
+    const watch = (step, promise, ms) => dev ? _watchStep(step, promise, ms, toSend.length) : promise;
+
     const compressed = [];
     for (const photo of toSend) {
       compressed.push({
-        dataUrl: await compressDataUrl(photo.dataUrl),
+        dataUrl: await watch("compress", compressDataUrl(photo.dataUrl), 25000),
         filename: photo.filename,
         uploadId: newUploadId(),
         compressed: true,
+        source: photo.source || "",
       });
     }
     const folderId = await folderPromise;
 
-    const itemId = await enqueueOffline({
+    const itemId = await watch("saveToPhone", enqueueOffline({
       salesName: sp,
       customerName: _session.customerName,
       isNewCustomer: !!_session.isNewCustomer,
       folderId,
       photos: compressed,
-    });
+    }), 30000);
     // New scan activity — drop the cached home overview so counts refresh.
     invalidateCache(`homeOverview:${sp}`);
 
@@ -693,4 +702,23 @@ async function keepAwake(on) {
   } catch (err) {
     _wakeLock = null;
   }
+}
+
+// Dev-only (see devFlags.js): reject if a step takes longer than `ms`, and
+// log which step stalled so the Events sheet shows where scans get stuck.
+function _watchStep(step, promise, ms, photoCount) {
+  let timer;
+  const started = Date.now();
+  const stall = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reportError("uploadStalled", {
+        customer: _session?.customerName || "",
+        step,
+        waitedSec: Math.round((Date.now() - started) / 1000),
+        photos: photoCount,
+      });
+      reject(new Error(`Stalled at ${step} after ${Math.round(ms / 1000)}s`));
+    }, ms);
+  });
+  return Promise.race([promise, stall]).finally(() => clearTimeout(timer));
 }

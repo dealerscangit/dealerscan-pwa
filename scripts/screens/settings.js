@@ -4,15 +4,16 @@
 // at boot in scripts/settings/applyOnBoot.js so the UI matches the saved state
 // before the first paint.
 
-import { getCurrentSalesperson, clearCurrentSalesperson } from "../currentUser.js?v=78";
-import { EXPECTED_BACKEND_VERSION } from "../versionCheck.js?v=78";
-import { count as queueCount, processQueue, getAll as getQueueAll } from "../offlineQueue.js?v=78";
-import { shouldShowDevEntry } from "./devPanel.js?v=78";
-import { hasPermissionSync } from "../roles.js?v=78";
-import { clearSession } from "../auth/session.js?v=78";
-import { gisSignOut } from "../auth/google.js?v=78";
-import { getEmail } from "../auth/session.js?v=78";
-import { APPS_SCRIPT_URL } from "../auth/config.js?v=78";
+import { getCurrentSalesperson, clearCurrentSalesperson } from "../currentUser.js?v=79";
+import { EXPECTED_BACKEND_VERSION } from "../versionCheck.js?v=79";
+import { count as queueCount, processQueue, getAll as getQueueAll } from "../offlineQueue.js?v=79";
+import { shouldShowDevEntry } from "./devPanel.js?v=79";
+import { hasPermissionSync } from "../roles.js?v=79";
+import { clearSession } from "../auth/session.js?v=79";
+import { gisSignOut } from "../auth/google.js?v=79";
+import { getEmail } from "../auth/session.js?v=79";
+import { APPS_SCRIPT_URL } from "../auth/config.js?v=79";
+import { devFeaturesOn } from "../devFlags.js?v=79";
 
 const STORAGE_KEY = "ds.settings.v1";
 
@@ -307,7 +308,17 @@ async function paintHealth() {
       drainBtn.querySelector("span").textContent = "Draining…";
       try {
         // force: retry everything now, ignoring the automatic retry wait
-        await processQueue(undefined, { force: true });
+        // Dev: show what Drain is doing instead of a bare "Draining…".
+        const label = drainBtn.querySelector("span");
+        const onProgress = devFeaturesOn()
+          ? (p) => {
+              if (!label) return;
+              if (p.stage === "starting") label.textContent = `Sending ${p.customer}…`;
+              else if (p.stage === "uploading") label.textContent = `${p.customer}: ${p.current} of ${p.total} photos`;
+              else if (p.stage === "done") label.textContent = `${p.customer} sent ✓`;
+            }
+          : undefined;
+        await processQueue(onProgress, { force: true });
       } catch (err) {
         console.warn("[settings] manual drain failed:", err);
       }

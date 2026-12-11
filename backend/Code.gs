@@ -1,6 +1,17 @@
 // ============================================================
 // DealerScan / Scan Docs — Apps Script
-// Last updated: 2026-11-03 — license scan test relay (backend 1.17)
+// Last updated: 2026-12-11 — piece-by-piece photo uploads (backend 1.18)
+//
+// CHANGES IN 1.18 (weak-signal uploads; only the dev account uses it yet):
+//   1. NEW POST action `uploadChunk`. A phone on a weak signal sends a photo
+//      as ~96 KB pieces instead of one big request that times out and starts
+//      over. Pieces are held in CacheService (6 h) until all have arrived,
+//      the whole photo is checked against the SHA-256 the phone sent, and
+//      only then saved. Any order and repeats are fine; a photo is saved
+//      complete or not at all.
+//   2. uploadPhoto's save step moved into savePhoto_() so both paths share
+//      the exact same naming, duplicate check and ScanLog update. uploadPhoto
+//      behaves exactly as in 1.17.
 //
 // CHANGES IN 1.17:
 //   1. relayGet reads the session from ?session= instead of ?sid=. Apps Script
@@ -138,6 +149,7 @@ function doPost(e) {
     }
   } catch(err) {}
   if (action === "uploadPhoto") return uploadPhoto(e);
+  if (action === "uploadChunk") return uploadChunk(e);   // ← 1.18 piece-by-piece uploads
   if (action === "relayPut")    return relayPut(data);   // ← 1.16 license scan test
   if (action === "logUpload")   return json(logUpload(data));
   if (action === "saveConfig")  return saveDashConfigPost(e);
@@ -561,56 +573,140 @@ function uploadPhoto(e) {
       var p = JSON.parse(e.postData.contents);
       folderId = p.folderId || p.folderid || "";
       photoData = p.photodata || p.photoData || "";
-      uploadId = String(p.uploadId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+      uploadId = cleanUploadId_(p.uploadId);
       isRetry = p.retry === true || p.retry === "true";
     }
     if (!folderId) return ContentService.createTextOutput("ERROR: no folderId");
     if (!photoData) return ContentService.createTextOutput("ERROR: no photoData");
     if (photoData.indexOf(",") > -1) photoData = photoData.split(",")[1];
+    return ContentService.createTextOutput(savePhoto_(folderId, photoData, uploadId, isRetry));
+  } catch(err) { return ContentService.createTextOutput("ERROR: " + err.toString()); }
+}
+
+function cleanUploadId_(v) {
+  return String(v || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+}
+
+// Save one photo (base64, no data: prefix) as the next "Doc N.jpg" in the
+// folder. Returns "OK" (also when this uploadId was already saved); throws
+// if it was NOT saved, so callers answer "ERROR: ..." and the phone retries.
+function savePhoto_(folderId, photoData, uploadId, isRetry) {
+  var cache = CacheService.getScriptCache();
+  var cacheKey = uploadId ? "up_" + uploadId : null;
+  if (cacheKey && cache.get(cacheKey)) return "OK";
+
+  // Heavy work (decode + folder lookup) happens BEFORE taking the lock.
+  var decoded = Utilities.base64Decode(photoData);
+  var folder = DriveApp.getFolderById(folderId);
+
+  // Lock covers only "pick a name + create the file" so two photos
+  // landing at the same moment can't both become "Doc 3".
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000); // throws after 30s -> ERROR -> PWA retries later
+  try {
+    if (cacheKey && cache.get(cacheKey)) return "OK";
+
+    var count = 0, taken = {}, files = folder.getFiles();
+    while (files.hasNext()) {
+      var f = files.next();
+      count++;
+      taken[f.getName()] = true;
+      if (isRetry && uploadId && f.getDescription() === UPLOAD_ID_DESC_PREFIX + uploadId) {
+        cache.put(cacheKey, f.getId(), UPLOAD_ID_CACHE_SEC);
+        return "OK"; // already saved earlier
+      }
+    }
+    var n = count + 1;
+    while (taken["Doc " + n + ".jpg"]) n++;
+    var file = folder.createFile(Utilities.newBlob(decoded, "image/jpeg", "Doc " + n + ".jpg"));
+    if (uploadId) {
+      try { file.setDescription(UPLOAD_ID_DESC_PREFIX + uploadId); } catch (descErr) {}
+      cache.put(cacheKey, file.getId(), UPLOAD_ID_CACHE_SEC);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+
+  // The photo is safe in Drive at this point. Logging problems must NOT
+  // turn into ERROR, or the PWA would upload the same photo again.
+  try { recordPhotoUploaded_(folderId); }
+  catch (logErr) { console.warn("ScanLog update failed for " + folderId + ": " + logErr); }
+  return "OK";
+}
+
+// ────────── PIECE-BY-PIECE UPLOAD (1.18) ──────────
+// POST body (JSON, text/plain):
+//   { folderId, uploadId, total, sha, index, data, retry }
+//   - data:  one piece of the photo's base64 (no data: prefix), <= 96 KB
+//   - sha:   SHA-256 (hex) of the WHOLE base64 string, made by the phone
+//   - index: 0..total-1 for a piece; -1 = "check" (send nothing, just ask
+//            what's missing / finish if everything is here)
+// Replies (plain text):
+//   "OK"              whole photo checked and saved (or saved earlier)
+//   "PART n/total"    piece stored, n pieces are here so far
+//   "MISSING 2,5"     (check only) these pieces aren't here; send them again
+//   "ERROR: ..."      not saved; the phone retries
+var CHUNK_CACHE_SEC = 21600;     // 6h, CacheService maximum
+var CHUNK_MAX_CHARS = 98304;     // 96 KB; CacheService values max out at 100 KB
+var CHUNK_MAX_PIECES = 200;
+
+function uploadChunk(e) {
+  try {
+    var p = JSON.parse((e.postData && e.postData.contents) || "{}");
+    var folderId = String(p.folderId || "");
+    var uploadId = cleanUploadId_(p.uploadId);
+    var total = Number(p.total), index = Number(p.index);
+    var sha = String(p.sha || "").toLowerCase();
+    var isRetry = p.retry === true || p.retry === "true";
+    if (!folderId) return ContentService.createTextOutput("ERROR: no folderId");
+    if (!uploadId) return ContentService.createTextOutput("ERROR: no uploadId");
+    if (!(total >= 1 && total <= CHUNK_MAX_PIECES) || Math.floor(total) !== total)
+      return ContentService.createTextOutput("ERROR: bad total");
+    if (!/^[0-9a-f]{64}$/.test(sha)) return ContentService.createTextOutput("ERROR: bad sha");
+    if (!(index >= -1 && index < total) || Math.floor(index) !== index)
+      return ContentService.createTextOutput("ERROR: bad index");
 
     var cache = CacheService.getScriptCache();
-    var cacheKey = uploadId ? "up_" + uploadId : null;
-    if (cacheKey && cache.get(cacheKey)) return ContentService.createTextOutput("OK");
+    if (cache.get("up_" + uploadId)) return ContentService.createTextOutput("OK");
 
-    // Heavy work (decode + folder lookup) happens BEFORE taking the lock.
-    var decoded = Utilities.base64Decode(photoData);
-    var folder = DriveApp.getFolderById(folderId);
-
-    // Lock covers only "pick a name + create the file" so two photos
-    // landing at the same moment can't both become "Doc 3".
-    var lock = LockService.getScriptLock();
-    lock.waitLock(30000); // throws after 30s -> ERROR -> PWA retries later
-    try {
-      if (cacheKey && cache.get(cacheKey)) return ContentService.createTextOutput("OK");
-
-      var count = 0, taken = {}, files = folder.getFiles();
-      while (files.hasNext()) {
-        var f = files.next();
-        count++;
-        taken[f.getName()] = true;
-        if (isRetry && uploadId && f.getDescription() === UPLOAD_ID_DESC_PREFIX + uploadId) {
-          cache.put(cacheKey, f.getId(), UPLOAD_ID_CACHE_SEC);
-          return ContentService.createTextOutput("OK"); // already saved earlier
-        }
-      }
-      var n = count + 1;
-      while (taken["Doc " + n + ".jpg"]) n++;
-      var file = folder.createFile(Utilities.newBlob(decoded, "image/jpeg", "Doc " + n + ".jpg"));
-      if (uploadId) {
-        try { file.setDescription(UPLOAD_ID_DESC_PREFIX + uploadId); } catch (descErr) {}
-        cache.put(cacheKey, file.getId(), UPLOAD_ID_CACHE_SEC);
-      }
-    } finally {
-      lock.releaseLock();
+    var prefix = "ch_" + uploadId + "_" + sha.slice(0, 12) + "_" + total + "_";
+    if (index >= 0) {
+      var data = String(p.data || "");
+      if (!data) return ContentService.createTextOutput("ERROR: no data");
+      if (data.length > CHUNK_MAX_CHARS) return ContentService.createTextOutput("ERROR: piece too big");
+      cache.put(prefix + index, data, CHUNK_CACHE_SEC);
     }
 
-    // The photo is safe in Drive at this point. Logging problems must NOT
-    // turn into ERROR, or the PWA would upload the same photo again.
-    try { recordPhotoUploaded_(folderId); }
-    catch (logErr) { console.warn("ScanLog update failed for " + folderId + ": " + logErr); }
+    var keys = [];
+    for (var i = 0; i < total; i++) keys.push(prefix + i);
+    var got = cache.getAll(keys);
+    var missing = [];
+    for (var j = 0; j < total; j++) if (!got[keys[j]]) missing.push(j);
+    if (missing.length) {
+      return ContentService.createTextOutput(
+        index >= 0 ? "PART " + (total - missing.length) + "/" + total : "MISSING " + missing.join(","));
+    }
 
-    return ContentService.createTextOutput("OK");
+    var whole = "";
+    for (var k = 0; k < total; k++) whole += got[keys[k]];
+    if (sha256Hex_(whole) !== sha) {
+      cache.removeAll(keys); // bad copy; the phone sends all pieces again
+      return ContentService.createTextOutput("ERROR: checksum mismatch");
+    }
+    var result = savePhoto_(folderId, whole, uploadId, true);
+    cache.removeAll(keys);
+    return ContentService.createTextOutput(result);
   } catch(err) { return ContentService.createTextOutput("ERROR: " + err.toString()); }
+}
+
+function sha256Hex_(str) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, str, Utilities.Charset.UTF_8);
+  var out = "";
+  for (var i = 0; i < bytes.length; i++) {
+    var b = (bytes[i] + 256) % 256;
+    out += (b < 16 ? "0" : "") + b.toString(16);
+  }
+  return out;
 }
 
 // ────────── HISTORY SHEET HELPERS ──────────
@@ -965,7 +1061,7 @@ function getDealerScanStats(e) {
   } catch(err) { return jsonError(err); }
 }
 
-function getVersion(e) { return ContentService.createTextOutput("1.17"); }
+function getVersion(e) { return ContentService.createTextOutput("1.18"); }
 
 // ────────── LICENSE SCAN TEST RELAY (1.16) ──────────
 // A short-lived mailbox between the phone test page and the desktop test

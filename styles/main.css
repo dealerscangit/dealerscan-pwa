@@ -3780,3 +3780,14 @@ main:has([data-screen="camera"]:not([hidden])) {
 .upload-keep-open svg { flex-shrink: 0; margin-top: 1px; }
 .upload-note { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--surface-strong); border: 1px solid var(--border); font-size: 14px; color: var(--text); }
 .upload-fail-msg { margin: 0 0 10px; text-align: center; }
+
+/* Dev-only iPhone camera panel (reuses .camera-fallback layout) */
+.camera-native { gap: 12px; }
+.camera-native .camera-fallback-picker,
+.camera-native .camera-native-review,
+.camera-native .secondary-button { width: 100%; max-width: 300px; }
+.camera-native-count { font-size: 15px; font-weight: 600; color: var(--text); margin: 4px 0 6px; }
+.camera-native-cancel {
+  background: none; border: 0; color: var(--text-muted, #9fb3d9);
+  font-size: 14px; padding: 8px 16px; margin-top: 4px; cursor: pointer;
+}

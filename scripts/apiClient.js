@@ -3,10 +3,10 @@
 // This is the ONLY file that knows about the backend response shapes.
 // The backend URL itself lives in auth/config.js (single source of truth).
 
-import { APPS_SCRIPT_URL } from "./auth/config.js?v=78";
+import { APPS_SCRIPT_URL } from "./auth/config.js?v=79";
 import {
   getToken, getViewAsEmail,
-} from "./auth/session.js?v=78";
+} from "./auth/session.js?v=79";
 
 // Internal helper: attach auth token + view-as email to a URL.
 // Every endpoint calls this so all requests are consistently authenticated.
@@ -105,6 +105,80 @@ export async function uploadPhoto(folderId, photoBase64, filename = "scan.jpg", 
   const txt = (await res.text()).trim();
   if (!txt.startsWith("OK")) throw new Error(`uploadPhoto backend: ${txt}`);
   return txt;
+}
+
+// ── Piece-by-piece upload (dev only for now; backend 1.18) ──────────────
+// For weak signal: the photo goes up as ~96 KB pieces, each its own short
+// request, so a slow connection finishes piece by piece instead of timing
+// out on the whole photo and starting over. The backend checks the whole
+// photo against this SHA-256 before saving, so pieces can't get mixed up.
+export const CHUNK_CHARS = 98304;        // 96 KB of base64 (multiple of 4)
+const CHUNK_TIMEOUT_MS = 45000;
+const CHUNK_TRIES = 3;
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function postChunk(body) {
+  const url = new URL(APPS_SCRIPT_URL);
+  url.searchParams.set("action", "uploadChunk");
+  _attachAuth(url);
+  const res = await fetchWithTimeout(url.toString(), {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(body),
+  }, CHUNK_TIMEOUT_MS);
+  if (!res.ok) throw new Error(`uploadChunk HTTP ${res.status}`);
+  const txt = (await res.text()).trim();
+  if (txt === "Unknown action") throw new Error("uploadChunk not deployed (backend older than 1.18)");
+  if (txt.startsWith("ERROR")) throw new Error(`uploadChunk backend: ${txt}`);
+  return txt;
+}
+
+/**
+ * Upload one photo in pieces. Resolves with "OK" once the backend has the
+ * whole photo saved; throws if it couldn't.
+ * @param {function} [opts.onPiece] - (sentPieces, totalPieces) after each piece
+ */
+export async function uploadPhotoChunked(folderId, photoBase64, opts = {}) {
+  const uploadId = opts.uploadId || "";
+  if (!uploadId) throw new Error("uploadPhotoChunked needs an uploadId");
+  const sha = await sha256Hex(photoBase64);
+  const total = Math.max(1, Math.ceil(photoBase64.length / CHUNK_CHARS));
+  const base = { folderId, uploadId, total, sha, retry: !!opts.retry };
+
+  async function sendPiece(i) {
+    let lastErr;
+    for (let t = 0; t < CHUNK_TRIES; t++) {
+      try {
+        return await postChunk({ ...base, index: i, data: photoBase64.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS) });
+      } catch (err) {
+        lastErr = err;
+        if (/not deployed|checksum|bad /.test(err.message)) break; // retrying won't help
+      }
+    }
+    throw lastErr;
+  }
+
+  let toSend = Array.from({ length: total }, (_, i) => i);
+  for (let round = 0; round < 3; round++) {
+    let last = "";
+    for (const i of toSend) {
+      last = await sendPiece(i);
+      if (opts.onPiece) opts.onPiece(i + 1, total);
+      if (last === "OK") return "OK"; // saved (or saved before)
+    }
+    // Every piece sent but no OK: ask what's missing (the backend may have
+    // dropped some from its short-term storage) and send just those.
+    const check = await postChunk({ ...base, index: -1 });
+    if (check === "OK") return "OK";
+    const m = check.match(/^MISSING ([\d,]+)/);
+    if (!m) throw new Error(`uploadChunk unexpected reply: ${check.slice(0, 40)}`);
+    toSend = m[1].split(",").map(Number);
+  }
+  throw new Error("uploadChunk: pieces kept going missing");
 }
 
 /**

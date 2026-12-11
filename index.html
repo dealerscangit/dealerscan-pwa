@@ -18,7 +18,7 @@
   <meta name="apple-mobile-web-app-title" content="DealerScan" />
   <link rel="apple-touch-icon" href="icons/icon-192.png?v=10" />
 
-  <link rel="stylesheet" href="styles/main.css?v=74" />
+  <link rel="stylesheet" href="styles/main.css?v=79" />
   <!-- Google Identity Services (Sign-In with Google). async defer means
        it loads in parallel with the rest of the page; auth/google.js polls
        for window.google.accounts.id before rendering the button. -->
@@ -285,6 +285,27 @@
           <button class="secondary-button" id="btn-camera-fallback-retry" type="button" style="margin-top: 8px;">
             Try camera again
           </button>
+        </div>
+
+        <!-- Dev-only (devFlags.js): iPhone's own camera. A file input with
+             capture opens the system camera: no permission pop-up, and the
+             photo comes straight back here without going to the camera roll. -->
+        <div class="camera-fallback camera-native" id="camera-native" hidden>
+          <div class="camera-fallback-icon" aria-hidden="true">📷</div>
+          <h2 id="camera-native-title">Take photos</h2>
+          <p class="muted">Uses your iPhone camera. No permission pop-up, and photos don't go to your camera roll.</p>
+          <p class="camera-native-count" id="camera-native-count">No photos yet</p>
+          <label class="primary-button camera-fallback-picker camera-native-take">
+            Take photo
+            <input id="camera-file-native" type="file" accept="image/*" capture="environment" hidden />
+          </label>
+          <button class="primary-button camera-native-review" id="btn-camera-native-review" type="button" disabled>Review photos</button>
+          <label class="secondary-button camera-fallback-picker">
+            Pick from library
+            <input id="camera-file-native-library" type="file" accept="image/*" multiple hidden />
+          </label>
+          <button class="secondary-button" id="btn-camera-native-live" type="button">Use live scanner</button>
+          <button class="camera-native-cancel" id="btn-camera-native-cancel" type="button">Cancel</button>
         </div>
 
       </div>
@@ -939,6 +960,6 @@
   </div>
   </main>
 
-  <script type="module" src="scripts/app.js?v=78"></script>
+  <script type="module" src="scripts/app.js?v=79"></script>
 </body>
 </html>

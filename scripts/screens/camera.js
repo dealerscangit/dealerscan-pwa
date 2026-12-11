@@ -1,5 +1,6 @@
-import { reportError } from "../errorReporter.js?v=78";
-import { readSettings } from "./settings.js?v=78";
+import { reportError } from "../errorReporter.js?v=79";
+import { readSettings } from "./settings.js?v=79";
+import { devFeaturesOn } from "../devFlags.js?v=79";
 // scripts/screens/camera.js
 // Screen 4: real camera capture using getUserMedia + canvas.
 //
@@ -42,6 +43,23 @@ export function attachCameraHandlers(showScreen, session) {
   if (libraryPicker) libraryPicker.addEventListener("change", handleFallbackFiles);
   if (peek) peek.addEventListener("click", handleDone); // tap peek = same as Done (preview)
 
+  // Dev-only iPhone camera panel (see index.html #camera-native).
+  const nativeTake = document.getElementById("camera-file-native");
+  const nativeLibrary = document.getElementById("camera-file-native-library");
+  const nativeReview = document.getElementById("btn-camera-native-review");
+  const nativeLive = document.getElementById("btn-camera-native-live");
+  const nativeCancel = document.getElementById("btn-camera-native-cancel");
+  if (nativeTake) nativeTake.addEventListener("change", (e) => handleNativeFiles(e, "iphoneCamera"));
+  if (nativeLibrary) nativeLibrary.addEventListener("change", (e) => handleNativeFiles(e, "library"));
+  if (nativeReview) nativeReview.addEventListener("click", handleDone);
+  if (nativeLive) nativeLive.addEventListener("click", () => { hideNative(); startCamera(); });
+  if (nativeCancel) nativeCancel.addEventListener("click", () => {
+    stopCamera();
+    hideNative();
+    _session.photos = [];
+    _showScreen("customer");
+  });
+
   // Back button (the X in the top-left) also stops the camera before navigating.
   // The universal [data-back] handler in app.js navigates; we hook beforeunload-style.
   const cancelBtn = document.querySelector('[data-screen="camera"] [data-back]');
@@ -60,7 +78,65 @@ export function renderCamera() {
   paintCustomerChip();
   paintCountAndThumb();
   hideFallback();
+  if (devFeaturesOn()) {
+    // Dev: start on the iPhone camera panel; the live scanner is one tap away.
+    showNative();
+    return;
+  }
+  hideNative();
   startCamera();
+}
+
+function showNative() {
+  const panel = document.getElementById("camera-native");
+  const title = document.getElementById("camera-native-title");
+  if (title) title.textContent = _session?.customerName ? `Take photos · ${_session.customerName}` : "Take photos";
+  paintNative();
+  if (panel) panel.hidden = false;
+}
+function hideNative() {
+  const panel = document.getElementById("camera-native");
+  if (panel) panel.hidden = true;
+}
+function paintNative() {
+  const n = (_session?.photos || []).length;
+  const count = document.getElementById("camera-native-count");
+  const review = document.getElementById("btn-camera-native-review");
+  if (count) count.textContent = n === 0 ? "No photos yet" : `${n} photo${n === 1 ? "" : "s"} taken`;
+  if (review) {
+    review.disabled = n === 0;
+    review.textContent = n === 0 ? "Review photos" : `Review ${n} photo${n === 1 ? "" : "s"}`;
+  }
+}
+
+// Shrink each photo as soon as it's taken (not all at the end), one at a
+// time, with a time limit so one huge photo can't freeze the screen.
+// Stays on the panel so several photos can be taken in a row.
+async function handleNativeFiles(e, source) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = "";
+  if (!files.length) return;
+  const count = document.getElementById("camera-native-count");
+  for (const file of files) {
+    if (count) count.textContent = "Adding photo…";
+    try {
+      const dataUrl = await withTimeout(fileToResizedJpeg(file), 25000, "photo took too long to process");
+      addPhotoToSession(dataUrl, source);
+    } catch (err) {
+      console.error("[camera] native photo failed:", err);
+      reportError("cameraPhotoFailed", { customer: _session?.customerName || "", error: err, source, sizeKB: Math.round(file.size / 1024), type: file.type });
+    }
+  }
+  paintCountAndThumb();
+  paintNative();
+}
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 function paintCustomerChip() {
@@ -222,7 +298,7 @@ async function handleShutter() {
 
   try {
     const dataUrl = grabAndEncode(video, canvas);
-    addPhotoToSession(dataUrl);
+    addPhotoToSession(dataUrl, "liveCamera");
     paintCountAndThumb();
     // Auto-advance nudge: after the first capture, pulse the Review button
     // briefly so the user notices they can leave at any time. Subsequent
@@ -264,13 +340,14 @@ function grabAndEncode(video, canvas) {
   return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
 }
 
-function addPhotoToSession(dataUrl) {
+function addPhotoToSession(dataUrl, source = "") {
   const n = _session.photos.length + 1;
   _session.photos.push({
     id: `photo-${Date.now()}-${n}`,
     dataUrl,
     filename: `scan-${String(n).padStart(2, "0")}.jpg`,
     status: "pending",
+    source, // "liveCamera" | "iphoneCamera" | "library" — for upload stats
   });
 }
 
@@ -372,7 +449,7 @@ async function handleFallbackFiles(e) {
   for (const file of files) {
     try {
       const dataUrl = await fileToResizedJpeg(file);
-      addPhotoToSession(dataUrl);
+      addPhotoToSession(dataUrl, "library");
     } catch (err) {
       console.error("[camera] fallback file failed:", err);
     }

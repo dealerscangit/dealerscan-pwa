@@ -97,6 +97,7 @@ export async function enqueue(entry) {
         filename: p.filename || "scan.jpg",
         uploadId: p.uploadId || newUploadId(),
         compressed: !!p.compressed,
+        source: p.source || "", // where the photo came from, for upload stats
         done: false,
       })),
       queuedAt: Date.now(),
@@ -225,9 +226,10 @@ async function _processOne(id, onProgress) {
 
 async function _api() {
   // Lazy imports avoid a circular dependency on boot.
-  const { createCustomerFolder, uploadPhoto } = await import("./apiClient.js?v=78");
-  const { compressDataUrl } = await import("./imageCompress.js?v=78");
-  return { createCustomerFolder, uploadPhoto, compressDataUrl };
+  const { createCustomerFolder, uploadPhoto, uploadPhotoChunked } = await import("./apiClient.js?v=79");
+  const { compressDataUrl } = await import("./imageCompress.js?v=79");
+  const { devFeaturesOn } = await import("./devFlags.js?v=79");
+  return { createCustomerFolder, uploadPhoto, uploadPhotoChunked, compressDataUrl, devFeaturesOn };
 }
 
 // Upload one scan with its lock held. Returns true when it's fully in Drive.
@@ -300,7 +302,7 @@ function _reportFailure(item, err, stage) {
   try {
     const waiting = (item.photos || []).filter((p) => !p.done);
     const conn = navigator.connection || {};
-    import("./errorReporter.js?v=78").then(({ reportError }) => {
+    import("./errorReporter.js?v=79").then(({ reportError }) => {
       reportError("queueUploadFailed", {
         customer: item.customerName,
         folderName: item.folderId || "",
@@ -359,6 +361,9 @@ async function _processItem(item, api, onProgress) {
   // 3) Photos, UPLOAD_CONCURRENCY at a time. A retry (attempts > 0) tells
   //    the backend to check whether the photo already landed.
   const isRetry = (item.attempts || 0) > 0;
+  const dev = !!(api.devFeaturesOn && api.devFeaturesOn());
+  const stats = [];
+  const passStart = Date.now();
   const total = item.photos.length;
   let finished = total - pending.length;
   let firstError = null;
@@ -370,10 +375,18 @@ async function _processItem(item, api, onProgress) {
       try {
         const base64 = (photo.dataUrl || "").split(",")[1] || photo.dataUrl;
         emit("dealerscan:photo-progress", { itemId: item.id, index, state: "sending", fraction: 0 });
-        await api.uploadPhoto(folderId, base64, photo.filename, {
-          uploadId: photo.uploadId,
-          retry: isRetry,
-        });
+        const t0 = Date.now();
+        let mode = "whole";
+        if (dev) {
+          mode = await _sendDev(api, folderId, base64, photo, isRetry, (k, n) =>
+            emit("dealerscan:photo-progress", { itemId: item.id, index, state: "sending", fraction: k / n }));
+        } else {
+          await api.uploadPhoto(folderId, base64, photo.filename, {
+            uploadId: photo.uploadId,
+            retry: isRetry,
+          });
+        }
+        stats.push({ kb: Math.round((base64.length * 3) / 4 / 1024), ms: Date.now() - t0, mode, src: photo.source || "" });
         emit("dealerscan:photo-progress", { itemId: item.id, index, state: "saved", fraction: 1 });
         await updateRecord(item.id, (r) => {
           if (!r.photos[index]) return false;
@@ -394,13 +407,88 @@ async function _processItem(item, api, onProgress) {
   }
 
   const workers = [];
-  for (let w = 0; w < Math.min(UPLOAD_CONCURRENCY, pending.length); w++) workers.push(worker());
+  // Dev: one photo at a time on a weak signal so each gets the full pipe.
+  const concurrency = dev && _isSlowNet() ? 1 : UPLOAD_CONCURRENCY;
+  for (let w = 0; w < Math.min(concurrency, pending.length); w++) workers.push(worker());
   await Promise.all(workers);
+
+  if (firstError && dev && _isMissingFolder(firstError) && !item.folderRecreatedAt) {
+    // Dev: the Drive folder is gone (deleted/archived while these photos
+    // waited on the phone). Make today's folder for the customer and send
+    // the remaining photos there instead of retrying forever.
+    const oldFolder = folderId;
+    const newId = await api.createCustomerFolder(item.customerName, item.salesName, false);
+    const at = Date.now();
+    await updateRecord(item.id, (r) => { r.folderId = newId; r.folderRecreatedAt = at; });
+    item.folderId = newId;
+    item.folderRecreatedAt = at;
+    _reportEvent("folderRecreated", {
+      customer: item.customerName, folderName: newId, oldFolder,
+      photosWaiting: item.photos.filter((p) => !p.done).length,
+      ageMin: item.queuedAt ? Math.round((at - item.queuedAt) / 60000) : null,
+    });
+    return _processItem(item, api, onProgress);
+  }
 
   if (firstError) {
     await markFailed(item.id, firstError?.message || String(firstError));
     _reportFailure(item, firstError, "photo");
     return false;
   }
+  if (dev && stats.length) {
+    const kb = stats.reduce((a, x) => a + x.kb, 0);
+    const ms = Date.now() - passStart;
+    _reportEvent("scanStats", {
+      customer: item.customerName, folderName: folderId,
+      photos: stats.length, totalKB: kb, totalSec: Math.round(ms / 100) / 10,
+      kbPerSec: ms ? Math.round((kb / ms) * 1000) : null,
+      perPhoto: stats, slowNet: _isSlowNet(), concurrency, attempt: (item.attempts || 0) + 1,
+      ageMin: item.queuedAt ? Math.round((Date.now() - item.queuedAt) / 60000) : null,
+    });
+  }
   return true;
+}
+
+// ── Dev-only sending (see devFlags.js) ─────────────────────────────────
+// Whole photo first, like everyone else. If that times out or the network
+// drops, the signal is weak: remember that for 10 minutes and send this
+// photo (and the next ones) in pieces, which finish on a slow connection.
+const SLOW_NET_KEY = "ds.net.slowUntil";
+const SLOW_NET_MS = 10 * 60 * 1000;
+
+function _isSlowNet() {
+  try { return Date.now() < Number(localStorage.getItem(SLOW_NET_KEY) || 0); } catch { return false; }
+}
+function _markSlowNet() {
+  try { localStorage.setItem(SLOW_NET_KEY, String(Date.now() + SLOW_NET_MS)); } catch {}
+}
+function _isMissingFolder(err) {
+  return /No item with the given ID/i.test(err?.message || String(err));
+}
+function _isNetworkTrouble(err) {
+  return /timed out|Load failed|Failed to fetch|NetworkError|network connection/i.test(err?.message || String(err));
+}
+
+async function _sendDev(api, folderId, base64, photo, isRetry, onPiece) {
+  const opts = { uploadId: photo.uploadId, onPiece };
+  if (_isSlowNet()) {
+    await api.uploadPhotoChunked(folderId, base64, { ...opts, retry: isRetry });
+    return "pieces";
+  }
+  try {
+    await api.uploadPhoto(folderId, base64, photo.filename, { uploadId: photo.uploadId, retry: isRetry });
+    return "whole";
+  } catch (err) {
+    if (!_isNetworkTrouble(err)) throw err;
+    _markSlowNet();
+    // retry: true — the whole photo may have landed even though we timed out.
+    await api.uploadPhotoChunked(folderId, base64, { ...opts, retry: true });
+    return "whole>pieces";
+  }
+}
+
+function _reportEvent(type, details) {
+  import("./errorReporter.js?v=79")
+    .then(({ reportError }) => reportError(type, details))
+    .catch(() => {});
 }

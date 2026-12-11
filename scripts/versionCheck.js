@@ -8,14 +8,17 @@
 // no signal anywhere that the deployed code didn't match what we
 // thought was running. Now there is.
 
-import { reportError } from "./errorReporter.js?v=78";
-import { APPS_SCRIPT_URL } from "./auth/config.js?v=78";
+import { reportError } from "./errorReporter.js?v=79";
+import { APPS_SCRIPT_URL } from "./auth/config.js?v=79";
 
 // Bump this when the PWA expects a new backend feature. The backend's
 // getVersion endpoint should be updated in lockstep with this constant.
 // Mismatches are logged but never block the UI — the PWA degrades to
 // whatever features the deployed backend supports.
-export const EXPECTED_BACKEND_VERSION = "1.17";
+export const EXPECTED_BACKEND_VERSION = "1.18";
+// Either is fine while 1.18 rolls out: 1.18 only ADDS uploadChunk (dev-only
+// for now), so the app works on both. Drop "1.17" once 1.18 is deployed.
+const ACCEPTED_BACKEND_VERSIONS = ["1.17", "1.18"];
 
 // Fire-and-forget. Runs in the background after boot.
 export async function checkBackendVersion() {
@@ -29,7 +32,7 @@ export async function checkBackendVersion() {
       return;
     }
     const reported = (await res.text()).trim();
-    if (reported !== EXPECTED_BACKEND_VERSION) {
+    if (!ACCEPTED_BACKEND_VERSIONS.includes(reported)) {
       console.warn(
         `[versionCheck] backend version mismatch: deployed=${reported}, expected=${EXPECTED_BACKEND_VERSION}`
       );

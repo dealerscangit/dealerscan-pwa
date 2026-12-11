@@ -15,7 +15,7 @@
 import {
   TOKEN_KEY, EMAIL_KEY, NAME_KEY, ROLE_KEY, PICTURE_KEY, EXPIRES_AT_KEY,
   VIEW_AS_EMAIL_KEY, VIEW_AS_NAME_KEY,
-} from "./config.js?v=78";
+} from "./config.js?v=79";
 
 const PERSISTENT_FLAG_KEY = "ds.auth.persistent";
 

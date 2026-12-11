@@ -5,10 +5,10 @@
 
 import {
   isPersistentMode, isSignedIn, clearSession, getName,
-} from "./session.js?v=78";
+} from "./session.js?v=79";
 import {
   isBiometricSupported, hasBiometricEnrolled, verifyBiometric, biometricLabel,
-} from "./biometric.js?v=78";
+} from "./biometric.js?v=79";
 
 /**
  * Returns true if the app should show the lock screen (biometric prompt)

@@ -20,6 +20,34 @@ Update this file every time we add temp code. Audit it before launch.
 
 ## Items
 
+### 🟡 Dev-only features (added 2026-12-11) — roll out after Brandon verifies
+
+Gated by `devFeaturesOn()` in `scripts/devFlags.js` (true when the signed-in
+account's role is `dev`). Everyone else runs the old code paths unchanged.
+A dev can turn them off to compare: `localStorage.setItem('ds.devfeatures','0')`.
+
+1. **Take photo panel**: camera screen opens on an iPhone-camera panel
+   (file input with `capture`): no permission pop-up, photos don't go to the
+   camera roll, each photo shrunk as it's taken. Live scanner one tap away.
+   `scripts/screens/camera.js` (`showNative`, `handleNativeFiles`), `index.html` `#camera-native`.
+2. **Weak-signal uploads**: whole photo first; on timeout/network drop,
+   switch to ~96 KB pieces (`uploadPhotoChunked`, backend `uploadChunk`,
+   1.18) and remember "slow" for 10 min (1 photo at a time).
+   `scripts/offlineQueue.js` (`_sendDev`), `scripts/apiClient.js`.
+3. **Deleted-folder recovery**: "No item with the given ID" -> make today's
+   folder for the customer and send the rest there; logs `folderRecreated`.
+4. **Stall watchdog**: shrink/save-to-phone steps time out and log
+   `uploadStalled` with the step, instead of spinning forever.
+5. **Upload stats**: one `scanStats` event per scan (KB, seconds,
+   whole/pieces, photo source).
+6. **Drain progress**: Settings > Drain shows which scan/photo it's on.
+
+**To roll out:** make `devFeaturesOn()` return true for everyone (or remove
+the checks), bump `?v=`, and drop "1.17" from `ACCEPTED_BACKEND_VERSIONS` in
+`scripts/versionCheck.js` once backend 1.18 is deployed.
+
+---
+
 ### 🟢 "Switch user" link on home screen
 
 What was previously the dev-only "Sign out" text-link has been renamed and

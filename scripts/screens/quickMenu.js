@@ -1,12 +1,12 @@
-import { updateAnnouncementMenuVisibility } from "../announcements.js?v=78";
-import { hasPermissionSync } from "../roles.js?v=78";
+import { updateAnnouncementMenuVisibility } from "../announcements.js?v=79";
+import { hasPermissionSync } from "../roles.js?v=79";
 // scripts/screens/quickMenu.js
 // Popover menu anchored to the kebab button on the home screen.
 // Opens via attachQuickMenuHandlers(showScreen, session) which wires
 // the kebab button (#btn-quick-menu) and all menu item actions.
 
-import { clearCurrentSalesperson } from "../currentUser.js?v=78";
-import { showToast } from "../swipeActions.js?v=78";
+import { clearCurrentSalesperson } from "../currentUser.js?v=79";
+import { showToast } from "../swipeActions.js?v=79";
 
 let _showScreen = null;
 let _session = null;

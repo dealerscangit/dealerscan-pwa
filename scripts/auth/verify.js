@@ -3,7 +3,7 @@
 // Backend validates with Google, looks up email in registry,
 // returns the user's profile or an error reason.
 
-import { APPS_SCRIPT_URL } from "./config.js?v=78";
+import { APPS_SCRIPT_URL } from "./config.js?v=79";
 
 /**
  * Send a Google ID token to the backend for verification.
